@@ -49,6 +49,13 @@ if (preflight) {
           verified: { artboardRect: addedRect }
         });
       }
+    } else if (action === "set_active") {
+      if (typeof params.index !== "number" || params.index < 0 || params.index >= doc.artboards.length) {
+        throw new Error("A valid zero-based artboard index is required");
+      }
+      doc.artboards.setActiveArtboardIndex(params.index);
+      invalidateArtboardCache();
+      writeResultFile(RESULT_PATH, { success: true, index: doc.artboards.getActiveArtboardIndex() });
     } else if (action === "remove") {
       if (typeof params.index !== "number") {
         writeResultFile(RESULT_PATH, { error: true, message: "index is required for remove action" });
@@ -126,7 +133,7 @@ export function register(server: McpServer): void {
         'Add, remove, resize, rename, fit, or rearrange artboards.',
       inputSchema: {
         action: z
-          .enum(['add', 'remove', 'resize', 'rename', 'fit_to_art', 'rearrange'])
+          .enum(['add', 'remove', 'resize', 'rename', 'fit_to_art', 'rearrange', 'set_active'])
           .describe('Action to perform'),
         index: z
           .number()

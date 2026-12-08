@@ -45,13 +45,13 @@ if (preflight) {
         if (coordSystem === "artboard-web" && artboardRect) {
           yVal = -(firstY - artboardRect[1]);
         }
-        horizontal.push({ position: yVal, locked: item.locked });
+        horizontal.push({ uuid: ensureUUID(item), position: yVal, locked: item.locked });
       } else if (allSameX) {
         var xVal = firstX;
         if (coordSystem === "artboard-web" && artboardRect) {
           xVal = firstX - artboardRect[0];
         }
-        vertical.push({ position: xVal, locked: item.locked });
+        vertical.push({ uuid: ensureUUID(item), position: xVal, locked: item.locked });
       }
     }
 

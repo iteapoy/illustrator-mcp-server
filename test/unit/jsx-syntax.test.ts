@@ -7,7 +7,7 @@
  *
  * 対象: `${}` 補間を含まないテンプレートのみ（補間ありはモジュール実行時の
  * 文脈が必要なため対象外）。export / preflight-check が対象に含まれることを
- * 別テストで保証する。
+ * 構文チェックと同じテストで保証する。
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -32,7 +32,7 @@ function collectTsFiles(dir: string): string[] {
 const targets: Array<{ file: string; code: string }> = [];
 for (const file of collectTsFiles(TOOLS_DIR)) {
   const src = readFileSync(file, 'utf8');
-  const m = src.match(/const jsxCode = `([\s\S]*?)\n`;/);
+  const m = src.match(/const jsx(?:Code)? = `([\s\S]*?)\n`;/);
   if (!m || m[1].includes('${')) continue;
   try {
     // テンプレートリテラルとして評価し、\\. 等のエスケープを実際のJSXコードに展開する。
@@ -48,15 +48,12 @@ for (const file of collectTsFiles(TOOLS_DIR)) {
 }
 
 describe('embedded JSX syntax', () => {
-  it('covers export and preflight-check templates', () => {
-    const names = targets.map((t) => t.file);
-    expect(names.some((n) => n.endsWith('export/export.ts'))).toBe(true);
-    expect(names.some((n) => n.endsWith('utility/preflight-check.ts'))).toBe(true);
-  });
+  it('parses every extracted template and includes the critical export and preflight templates', () => {
+    const names = targets.map((target) => target.file.split('/src/tools/')[1]);
+    expect(names).toEqual(expect.arrayContaining(['export/export.ts', 'utility/preflight-check.ts']));
 
-  for (const t of targets) {
-    it(`parses without syntax errors: ${t.file.split('/src/tools/')[1]}`, () => {
-      expect(() => new Function(t.code)).not.toThrow();
-    });
-  }
+    for (const [index, target] of targets.entries()) {
+      expect.soft(() => new Function(target.code), names[index]).not.toThrow();
+    }
+  });
 });

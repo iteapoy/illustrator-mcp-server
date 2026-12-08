@@ -34,6 +34,10 @@ if (preflight) {
   try {
     var params = readParamsFile(PARAMS_PATH);
     doc = app.activeDocument;
+    // Illustrator 2021 on macOS can switch the working document to PDF and hang in saveAs.
+    if (params.guardLegacyMacPdf && parseInt(app.version, 10) === 25 && doc.artboards.length > 1) {
+      throw new Error("Multi-artboard PDF export is unavailable in Illustrator 2021 on macOS because it can change the active document and time out. Use Illustrator 2024 or later for this operation.");
+    }
     var outputPath = params.output_path;
     var preset = params.preset || "";
 
@@ -59,7 +63,6 @@ if (preflight) {
       }
     }
     var options = params.options || {};
-    // TS の requiresMenuCommandActivation() と同期すること
     var wantsJapaneseDocMarks = (options.marks_style === "japanese" && options.trim_marks === true);
 
     // --- 事前検証（ドキュメントに手を入れる前に行う） ---
@@ -306,7 +309,7 @@ export function register(server: McpServer): void {
         'they are only supported for single-artboard documents (multi-artboard documents return an error). ' +
         'When a preset is given, trim mark settings you do not specify are kept from the preset. ' +
         'An explicit output_path that already exists is not overwritten unless overwrite is true. ' +
-        'Note: Illustrator will be activated (brought to foreground) only when generating Japanese trim marks. The exported PDF should be verified by a human before final submission.',
+        'On macOS, Illustrator is brought to the foreground for saving. On Windows, it is brought to the foreground for Japanese trim marks. The exported PDF should be verified by a human before final submission.',
       inputSchema: {
         output_path: z.string().optional().describe('Absolute output file path ending in .pdf (.pdf is added if omitted). If omitted, auto-generates a non-conflicting name in the same directory as the document (or ~/Desktop for unsaved documents)'),
         overwrite: coerceBoolean.optional().default(false).describe('Replace an existing file at output_path. Default false: returns an error with existing_files and exports nothing'),
@@ -354,8 +357,11 @@ export function register(server: McpServer): void {
           });
         }
       }
-      const result = await executeJsxHeavy(CROP_MARKS_JSX + jsxCode, resolvedParams, {
-        activate: requiresMenuCommandActivation(params),
+      const transportParams = process.platform === 'darwin'
+        ? { ...resolvedParams, guardLegacyMacPdf: true }
+        : resolvedParams;
+      const result = await executeJsxHeavy(CROP_MARKS_JSX + jsxCode, transportParams, {
+        activate: process.platform === 'darwin' || requiresMenuCommandActivation(params),
       });
       const output = {
         ...result,

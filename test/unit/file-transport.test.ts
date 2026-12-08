@@ -19,7 +19,7 @@ import {
 const createdDirs: string[] = [];
 
 afterEach(() => {
-  // Always call cleanupTmpDirSync to reset module state
+  // Remove files created by ensureTmpDir
   cleanupTmpDirSync();
   // Also remove any dirs we tracked manually
   for (const dir of createdDirs) {
@@ -34,12 +34,15 @@ afterEach(() => {
 // ─── ensureTmpDir + createTempFiles ─────────────────────────────────────────
 
 describe('ensureTmpDir + createTempFiles', () => {
+  it('ignores cleanup before initialization', () => {
+    expect(() => cleanupTmpDirSync()).not.toThrow();
+  });
+
   it('createTempFiles throws when ensureTmpDir has not been called', () => {
-    // Module state starts as null (or was reset by cleanupTmpDirSync in afterEach)
     expect(() => createTempFiles()).toThrow('Temp directory not initialized');
   });
 
-  it('ensureTmpDir creates a temp dir and createTempFiles returns valid paths', async () => {
+  it('allocates unique temp paths with the platform runner extension', async () => {
     await ensureTmpDir();
 
     const files = createTempFiles();
@@ -54,28 +57,10 @@ describe('ensureTmpDir + createTempFiles', () => {
       .map((p) => path.dirname(p));
     expect(new Set(dirs).size).toBe(1);
 
-    // Track for cleanup
     createdDirs.push(dirs[0]);
-  });
-
-  it('createTempFiles uses platform-appropriate runner extension', async () => {
-    await ensureTmpDir();
-
-    const files = createTempFiles();
-    createdDirs.push(path.dirname(files.paramsPath));
-
-    const ext = process.platform === 'win32' ? '.ps1' : '.scpt';
-    expect(files.runnerPath).toMatch(new RegExp(`run-${files.id}\\${ext}$`));
-  });
-
-  it('each call to createTempFiles returns a unique id', async () => {
-    await ensureTmpDir();
-
-    const a = createTempFiles();
-    const b = createTempFiles();
-    createdDirs.push(path.dirname(a.paramsPath));
-
-    expect(a.id).not.toBe(b.id);
+    const extension = process.platform === 'win32' ? '.ps1' : '.scpt';
+    expect(path.basename(files.runnerPath)).toBe(`run-${files.id}${extension}`);
+    expect(createTempFiles().id).not.toBe(files.id);
   });
 });
 
@@ -100,34 +85,14 @@ describe('writeParams', () => {
     expect(JSON.parse(raw)).toEqual({ foo: 'bar', num: 42 });
   });
 
-  it('writes empty object when params is null', async () => {
+  it('writes an empty object for null, undefined, and empty params', async () => {
     dir = await mkdtemp(path.join(tmpdir(), 'ft-test-'));
-    const p = path.join(dir, 'params.json');
+    const file = path.join(dir, 'params.json');
 
-    await writeParams(p, null);
-
-    const raw = readFileSync(p, 'utf-8');
-    expect(JSON.parse(raw)).toEqual({});
-  });
-
-  it('writes empty object when params is undefined', async () => {
-    dir = await mkdtemp(path.join(tmpdir(), 'ft-test-'));
-    const p = path.join(dir, 'params.json');
-
-    await writeParams(p, undefined);
-
-    const raw = readFileSync(p, 'utf-8');
-    expect(JSON.parse(raw)).toEqual({});
-  });
-
-  it('writes empty object for {}', async () => {
-    dir = await mkdtemp(path.join(tmpdir(), 'ft-test-'));
-    const p = path.join(dir, 'params.json');
-
-    await writeParams(p, {});
-
-    const raw = readFileSync(p, 'utf-8');
-    expect(JSON.parse(raw)).toEqual({});
+    for (const params of [null, undefined, {}]) {
+      await writeParams(file, params);
+      expect.soft(JSON.parse(readFileSync(file, 'utf-8')), String(params)).toEqual({});
+    }
   });
 
   // ExtendScript (ES3) の eval は文字列内の生の U+2028/U+2029 を行終端子として扱い
@@ -234,29 +199,12 @@ describe('readResult', () => {
 // ─── cleanupTmpDirSync ─────────────────────────────────────────────────────
 
 describe('cleanupTmpDirSync', () => {
-  it('removes the temp directory created by ensureTmpDir', async () => {
+  it('removes the temp directory from disk during cleanup', async () => {
     await ensureTmpDir();
     const files = createTempFiles();
     const dir = path.dirname(files.paramsPath);
 
     expect(existsSync(dir)).toBe(true);
-
-    cleanupTmpDirSync();
-
-    expect(existsSync(dir)).toBe(false);
-  });
-
-  it('is a no-op when tmpDir is null (does not throw)', () => {
-    // After afterEach calls cleanupTmpDirSync, tmpDir is already null.
-    // Calling again should not throw.
-    expect(() => cleanupTmpDirSync()).not.toThrow();
-  });
-
-  it('after cleanup, the temp dir no longer exists on disk', async () => {
-    await ensureTmpDir();
-    const files = createTempFiles();
-    const dir = path.dirname(files.paramsPath);
-
     cleanupTmpDirSync();
 
     // The directory is removed from disk

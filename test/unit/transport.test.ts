@@ -190,7 +190,9 @@ describe('writeAppleScript', () => {
     const scpt = path.join(tmpDir, 'run.scpt');
     await writeAppleScript(scpt, '/tmp/script.jsx', { activate: true });
     const content = await fs.readFile(scpt, 'utf-8');
-    expect(content).toContain('activate');
+    expect(content).toContain('do shell script "/usr/bin/open -a " & quoted form of "Adobe Illustrator"');
+    expect(content.indexOf('/usr/bin/open')).toBeLessThan(content.indexOf('tell application'));
+    expect(content).not.toContain('\n  activate');
   });
 
   // AppleScript の Apple Event 既定タイムアウトは 120 秒で、包まないと
@@ -212,7 +214,7 @@ describe('writeAppleScript', () => {
     const scpt = path.join(tmpDir, 'run.scpt');
     await writeAppleScript(scpt, '/tmp/script.jsx', { timeoutMs: 30_000 });
     const content = await fs.readFile(scpt, 'utf-8');
-    expect(content).not.toContain('activate');
+    expect(content).not.toContain('/usr/bin/open');
   });
 
   it('timeoutMs 未指定なら with timeout を付けない（既定 120 秒のまま）', async () => {

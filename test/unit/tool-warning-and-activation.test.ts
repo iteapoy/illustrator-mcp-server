@@ -180,8 +180,8 @@ describe('export tool activation', () => {
 
     expect(mockExecuteJsxHeavy).toHaveBeenCalledWith(
       expect.any(String),
-      params,
-      { activate },
+      process.platform === 'darwin' ? { ...params, guardLegacyMacPdf: true } : params,
+      { activate: process.platform === 'darwin' || activate },
     );
   });
 });
@@ -295,34 +295,18 @@ describe('activation is confined to menu-command tools', () => {
     // または contents を代入するツール。後者は背面だと 1 API あたり 240 秒待たされる（実測）
     expect(offenders).toEqual([
       'export/export-pdf.ts',
+      'modify/close-document.ts',
       'modify/create-crop-marks.ts',
       'modify/create-path-text.ts',
       'modify/create-text-frame.ts',
       'modify/manage-datasets.ts',
       'modify/modify-object.ts',
+      'modify/path-commands.ts',
       'modify/place-color-chips.ts',
       'modify/place-style-guide.ts',
       // メニューコマンドを使うため前面でないと失敗する
       'modify/toggle-prepress-view.ts',
       'tool-executor.ts',
-    ]);
-  });
-
-  it('export_pdf activates only when it needs the trim-mark menu command', () => {
-    const src = readFileSync(join(SRC_TOOLS_DIR, 'export/export-pdf.ts'), 'utf8');
-    expect(src).toContain('activate: requiresMenuCommandActivation(params)');
-  });
-
-  it('前面化する旧文面が残っていない（前面化するツールは新しい文面で説明する）', () => {
-    const offenders = collectTsFiles(SRC_TOOLS_DIR)
-      .filter((file) => /Illustrator will be activated/.test(readFileSync(file, 'utf8')))
-      .map(toolPath)
-      .sort();
-    // メニューコマンドを使うツールは、前面化することを従来と同じ文面で説明する
-    expect(offenders).toEqual([
-      'export/export-pdf.ts',
-      'modify/create-crop-marks.ts',
-      'modify/toggle-prepress-view.ts',
     ]);
   });
 

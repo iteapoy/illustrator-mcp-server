@@ -17,6 +17,16 @@ if (preflight) {
   try {
     var params = readParamsFile(PARAMS_PATH);
     var doc = app.activeDocument;
+    var container = doc;
+    var parentPath = params.parent_layer_path || [];
+    for (var depth = 0; depth < parentPath.length; depth++) {
+      var matches = findTopLevelLayerIndices(container, parentPath[depth]);
+      if (matches.length !== 1) throw new Error("Missing or ambiguous layer in parent_layer_path: " + parentPath[depth]);
+      container = container.layers[matches[0]];
+    }
+    if (container !== doc && (isItemEffectivelyLocked(container) || !isItemEffectivelyVisible(container))) {
+      throw new Error("The containing layer is locked or hidden");
+    }
     var action = params.action;
     var layerName = params.layer_name || null;
     var newName = params.new_name || null;
@@ -41,25 +51,25 @@ if (preflight) {
 
     function layerNotFound(name) {
       var names = [];
-      for (var ni = 0; ni < doc.layers.length; ni++) names.push(doc.layers[ni].name);
+      for (var ni = 0; ni < container.layers.length; ni++) names.push(container.layers[ni].name);
       writeResultFile(RESULT_PATH, { error: true, message: "Layer not found: " + name, existing_layers: names });
     }
 
     if (action === "add") {
-      if (layerName && findTopLevelLayerIndices(doc, layerName).length > 0) {
+      if (layerName && findTopLevelLayerIndices(container, layerName).length > 0) {
         warnings.push("A layer named '" + layerName + "' already exists; created another layer with the same name. Name-based operations will target the topmost one.");
       }
       var newLayer;
       if (above) {
-        var refResolved = resolveTopLevelLayer(doc, above, warnings);
-        newLayer = doc.layers.add();
+        var refResolved = resolveTopLevelLayer(container, above, warnings);
+        newLayer = container.layers.add();
         if (refResolved) {
           newLayer.move(refResolved.layer, ElementPlacement.PLACEBEFORE);
         } else {
           warnings.push("Layer '" + above + "' (above) not found; the new layer was created at the top.");
         }
       } else {
-        newLayer = doc.layers.add();
+        newLayer = container.layers.add();
       }
       if (layerName) newLayer.name = layerName;
       writeResult({ success: true, action: "add", layer: getLayerInfo(newLayer) });
@@ -69,24 +79,24 @@ if (preflight) {
 
     } else if (action === "delete") {
       // 削除は取り返しがつきにくいので、同名が複数あるときは曖昧としてエラーにする
-      var delIndices = findTopLevelLayerIndices(doc, layerName);
+      var delIndices = findTopLevelLayerIndices(container, layerName);
       if (delIndices.length === 0) {
         layerNotFound(layerName);
       } else if (delIndices.length > 1) {
         writeResultFile(RESULT_PATH, {
           error: true,
-          message: delIndices.length + " top-level layers are named '" + layerName + "'; refusing to delete an ambiguous layer. Rename one of them first (rename targets the topmost one).",
+          message: delIndices.length + " sibling layers are named '" + layerName + "'; refusing to delete an ambiguous layer. Rename one of them first (rename targets the topmost one).",
           positions: delIndices
         });
       } else {
-        var layer5 = doc.layers[delIndices[0]];
+        var layer5 = container.layers[delIndices[0]];
         var info = getLayerInfo(layer5);
         layer5.remove();
         writeResult({ success: true, action: "delete", deletedLayer: info });
       }
 
     } else {
-      var resolved = resolveTopLevelLayer(doc, layerName, warnings);
+      var resolved = resolveTopLevelLayer(container, layerName, warnings);
       if (!resolved) {
         layerNotFound(layerName);
 
@@ -113,13 +123,13 @@ if (preflight) {
           var fromIdx = resolved.index;
           var toIdx = position;
           if (toIdx < 0) toIdx = 0;
-          if (toIdx > doc.layers.length - 1) toIdx = doc.layers.length - 1;
+          if (toIdx > container.layers.length - 1) toIdx = container.layers.length - 1;
           // 下方向へ動かすときは目標位置のレイヤーの「後ろ」に置く。
           // PLACEBEFORE だと自分が抜けた分ずれて 1 つ手前で止まる（[A,B,C,D] の A→2 が index 1 になる）
           if (toIdx < fromIdx) {
-            resolved.layer.move(doc.layers[toIdx], ElementPlacement.PLACEBEFORE);
+            resolved.layer.move(container.layers[toIdx], ElementPlacement.PLACEBEFORE);
           } else if (toIdx > fromIdx) {
-            resolved.layer.move(doc.layers[toIdx], ElementPlacement.PLACEAFTER);
+            resolved.layer.move(container.layers[toIdx], ElementPlacement.PLACEAFTER);
           }
           writeResult({ success: true, action: "reorder", layer: layerName, from: fromIdx, position: toIdx });
         }
@@ -146,12 +156,14 @@ export function register(server: McpServer): void {
     {
       title: 'Manage Layers',
       description:
-        'Add, rename, show/hide, lock/unlock, reorder, or delete top-level layers by name. ' +
+        'Add, rename, show/hide, lock/unlock, reorder, or delete layers by name. Supply parent_layer_path for sublayers. ' +
         'If several layers share a name, rename/show/hide/lock/unlock/reorder act on the topmost one with a warning, and delete is refused.',
       inputSchema: {
         action: z
           .enum(['add', 'rename', 'show', 'hide', 'lock', 'unlock', 'reorder', 'delete'])
           .describe('Layer operation to perform'),
+        parent_layer_path: z.array(z.string().min(1)).optional()
+          .describe('Containing layer names from the top level down. Omit for top-level layers.'),
         layer_name: z
           .string()
           .optional()

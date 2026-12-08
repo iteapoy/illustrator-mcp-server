@@ -71,27 +71,17 @@ export async function writeAppleScript(
   options?: { activate?: boolean; appPath?: string; timeoutMs?: number },
 ): Promise<void> {
   const escaped = scriptPath.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-  const activateLine = options?.activate ? '\n  activate' : '';
-  const jsxLine = `  do javascript of file "${escaped}"`;
-
-  let script: string;
-  if (options?.appPath) {
-    // appPath 指定時: フルパスで tell して特定バージョンに接続
-    // 複数バージョン同時起動時でも正しいバージョンに接続できる
-    const appPathEscaped = options.appPath.replace(/"/g, '\\"');
-    script = [
-      `tell application "${appPathEscaped}"${activateLine}`,
-      jsxLine,
-      'end tell',
-    ].join('\n');
-  } else {
-    // デフォルト: 通常の接続
-    script = [
-      `tell application "Adobe Illustrator"${activateLine}`,
-      jsxLine,
-      'end tell',
-    ].join('\n');
+  const appTarget = (options?.appPath ?? 'Adobe Illustrator').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const lines = [
+    `tell application "${appTarget}"`,
+    `  do javascript of file "${escaped}"`,
+    'end tell',
+  ];
+  if (options?.activate) {
+    // LaunchServices can foreground versions that reject the AppleScript activate event.
+    lines.unshift(`do shell script "/usr/bin/open -a " & quoted form of "${appTarget}"`);
   }
+  let script = lines.join('\n');
 
   const timeoutMs = options?.timeoutMs;
   if (typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0) {

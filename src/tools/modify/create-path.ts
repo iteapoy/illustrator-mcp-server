@@ -79,7 +79,7 @@ if (preflight) {
 }
 `;
 
-const anchorSchema = z.object({
+export const anchorSchema = z.object({
   x: z.number().describe('Anchor point X coordinate'),
   y: z.number().describe('Anchor point Y coordinate'),
   left_handle: z

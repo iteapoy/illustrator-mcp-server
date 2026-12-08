@@ -333,8 +333,8 @@ describe('get_guidelines JSX', () => {
     const layer = fakeLayer('L', [group, vGuide], { pathItems: [vGuide] });
     const result = runToolJsx(jsx, fakeDoc({ layers: [layer] }), { coordinate_system: 'artboard-web' });
     expect(result.error).toBeUndefined();
-    expect(result.horizontal).toEqual([{ position: 100, locked: false }]);
-    expect(result.vertical).toEqual([{ position: 50, locked: false }]);
+    expect(result.horizontal).toEqual([{ uuid: expect.any(String), position: 100, locked: false }]);
+    expect(result.vertical).toEqual([{ uuid: expect.any(String), position: 50, locked: false }]);
   });
 });
 

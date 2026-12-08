@@ -2,22 +2,19 @@
  * 全ツールの annotations。判定基準は src/tools/modify/shared.ts の annotations 定数を参照。
  * ツールを足したらここにも追加する。
  */
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { registerAllTools } from '../../src/tools/registry.js';
 
 type Annotations = { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
 
 function collectAnnotations(): Record<string, Annotations> {
   const out: Record<string, Annotations> = {};
-  const server = {
-    registerTool: vi.fn((name: string, cfg: { annotations: Annotations }) => {
-      out[name] = cfg.annotations;
-    }),
-    registerPrompt: vi.fn(),
-    registerResource: vi.fn(),
-  } as unknown as McpServer;
-  registerAllTools(server);
+  registerAllTools({
+    registerTool(name, config) {
+      expect(out, `Duplicate registration: ${name}`).not.toHaveProperty(name);
+      out[name] = config.annotations as Annotations;
+    },
+  });
   return out;
 }
 
@@ -43,6 +40,8 @@ const ADDITIVE_IDEMPOTENT = ['select_objects', 'set_illustrator_version', 'set_w
 
 // 消す・既存の値やファイルを上書きしうるもの
 const DESTRUCTIVE = [
+  'create_guide', 'create_symbol', 'delete_guide', 'edit_path', 'make_blend',
+  'make_compound_path', 'make_envelope', 'mirror_object', 'outline_stroke', 'pathfinder', 'release_compound_path',
   'apply_graphic_style', 'apply_text_style', 'close_document', 'convert_to_outlines',
   'create_crop_marks', 'create_gradient', 'delete_objects', 'export', 'export_pdf', 'extract_design_tokens',
   'group_objects', 'manage_artboards', 'manage_datasets', 'manage_layers', 'manage_linked_images',
@@ -59,19 +58,16 @@ describe('tool annotations (T12)', () => {
     expect(listed).toEqual(Object.keys(all).sort());
   });
 
-  it.each(READ)('%s is read-only and idempotent', (name) => {
-    expect(all[name]).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
-  });
+  const categories = [
+    { label: 'read-only', names: READ, readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    { label: 'non-destructive write', names: ADDITIVE, readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    { label: 'idempotent write', names: ADDITIVE_IDEMPOTENT, readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    { label: 'destructive write', names: DESTRUCTIVE, readOnlyHint: false, destructiveHint: true },
+  ];
 
-  it.each(ADDITIVE)('%s is a non-destructive write', (name) => {
-    expect(all[name]).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false });
-  });
-
-  it.each(ADDITIVE_IDEMPOTENT)('%s is a non-destructive idempotent write', (name) => {
-    expect(all[name]).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
-  });
-
-  it.each(DESTRUCTIVE)('%s is destructive', (name) => {
-    expect(all[name]).toMatchObject({ readOnlyHint: false, destructiveHint: true, openWorldHint: false });
+  it.each(categories)('sets annotations for $label tools', ({ names, label, ...hints }) => {
+    for (const name of names) {
+      expect.soft(all[name], `${name} (${label})`).toMatchObject({ ...hints, openWorldHint: false });
+    }
   });
 });

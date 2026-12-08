@@ -69,7 +69,7 @@ export function register(server: McpServer): void {
       annotations: DESTRUCTIVE_ANNOTATIONS,
     },
     async (params) => {
-      const result = await executeJsx(jsxCode, params);
+      const result = await executeJsx(jsxCode, params, { activate: process.platform === 'darwin' });
       invalidateAutoDetectCache();
       return formatToolResult(result);
     },

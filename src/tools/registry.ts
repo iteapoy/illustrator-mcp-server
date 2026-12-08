@@ -1,3 +1,5 @@
+import { register as registerPathAndLayout } from './modify/path-and-layout.js';
+import { register as registerPathCommands } from './modify/path-commands.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolSink } from './action-groups.js';
 
@@ -84,6 +86,8 @@ export function registerAllTools(sink: ToolSink): void {
   // 収集用の受け口をそのまま渡せるよう、ここで一度だけ型を合わせる。
   const server = sink as unknown as McpServer;
   // Phase 1: 基本読み取りツール
+  registerPathAndLayout(server);
+  registerPathCommands(server);
   registerGetDocumentInfo(server);
   registerGetArtboards(server);
   registerGetLayers(server);
