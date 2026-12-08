@@ -21,10 +21,10 @@ export async function ensureTmpDir(): Promise<void> {
   tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'illustrator-mcp-'));
 }
 
-export function createTempFiles(): TempFiles {
+export function createTempFiles(runnerExt?: 'ps1' | 'vbs' | 'scpt'): TempFiles {
   if (!tmpDir) throw new Error('Temp directory not initialized. Call ensureTmpDir() first.');
   const id = randomUUID();
-  const ext = process.platform === 'win32' ? 'ps1' : 'scpt';
+  const ext = runnerExt ?? (process.platform === 'win32' ? 'ps1' : 'scpt');
   return {
     id,
     paramsPath: path.join(tmpDir, `params-${id}.json`),
@@ -150,6 +150,88 @@ export async function writePowerShellScript(
     '}',
   ];
   await fs.writeFile(ps1Path, lines.join('\n'), 'utf-8');
+}
+
+/**
+ * cscript (Windows Script Host) ブリッジ用の環境変数名。
+ * Photoshop MCP と同じ方式: パスは .vbs 本文に埋め込まず、プロセス環境変数で渡す。
+ * .vbs は ASCII のみ、結果は UTF-16 LE で書き出す（WSH が ANSI 変換で壊さないため）。
+ */
+export const VBS_JSX_ENV = 'ILLUSTRATOR_MCP_JSX';
+export const VBS_RESULT_ENV = 'ILLUSTRATOR_MCP_RESULT';
+export const VBS_APP_ENV = 'ILLUSTRATOR_MCP_APP';
+
+/**
+ * Windows 用 cscript ブリッジ（.vbs）を生成する。
+ *
+ * PowerShell + `New-Object -ComObject` は、イラレ側にモーダルダイアログが残っている／
+ * COM の起動待ちに入ると 30 秒では返らず「Script execution timed out」だけが返る。
+ * Photoshop MCP は cscript + WSH の `CreateObject(...)` で同じことをしており、
+ * 失敗時は Err.Description を結果ファイルに書き戻すので原因がそのまま見える。
+ * ここではその方式をそのまま移植している。
+ */
+export async function writeVbsScript(vbsPath: string, _scriptPath: string): Promise<void> {
+  // JSX パスは .vbs に埋め込まず環境変数で渡す（非 ASCII のユーザー名でも壊れないように）
+  const lines = [
+    'On Error Resume Next',
+    'Dim shell, jsxPath, outFile, appPath, ai, result, jsxForJs, errNum, errMsg',
+    '',
+    'Sub WriteErrorJson(msg)',
+    '    Dim fso, stream, safe',
+    '    safe = Replace(Replace(Replace(Replace(Replace(CStr(msg), "\\", "\\\\"), """", "\\"""), vbCrLf, " "), vbCr, " "), vbLf, " ")',
+    '    Set fso = CreateObject("Scripting.FileSystemObject")',
+    '    Set stream = fso.CreateTextFile(outFile, True, True)',
+    '    stream.Write "{""error"":true,""message"":""" & safe & """}"',
+    '    stream.Close',
+    '    WScript.Echo "ERROR: " & msg',
+    'End Sub',
+    '',
+    'Set shell = CreateObject("WScript.Shell")',
+    `jsxPath = shell.Environment("PROCESS")("${VBS_JSX_ENV}")`,
+    `outFile = shell.Environment("PROCESS")("${VBS_RESULT_ENV}")`,
+    `appPath = shell.Environment("PROCESS")("${VBS_APP_ENV}")`,
+    '',
+    'If jsxPath = "" Or outFile = "" Then',
+    '    WScript.Echo "ERROR: Missing Illustrator script paths"',
+    '    WScript.Quit 1',
+    'End If',
+    '',
+    'Err.Clear',
+    'Set ai = CreateObject("Illustrator.Application")',
+    'errNum = Err.Number',
+    'errMsg = Err.Description',
+    '',
+    "' 起動していない場合: 指定バージョンを /Automation で起動して 1 度だけ再試行",
+    'If errNum <> 0 And appPath <> "" Then',
+    '    Err.Clear',
+    '    shell.Run """" & appPath & """ /Automation", 1, False',
+    '    WScript.Sleep 12000',
+    '    Err.Clear',
+    '    Set ai = CreateObject("Illustrator.Application")',
+    '    errNum = Err.Number',
+    '    errMsg = Err.Description',
+    'End If',
+    '',
+    'If errNum <> 0 Then',
+    '    WriteErrorJson "Failed to connect to Illustrator (" & errNum & ") - " & errMsg',
+    '    WScript.Quit 1',
+    'End If',
+    '',
+    'Err.Clear',
+    'jsxForJs = Replace(jsxPath, "\\", "/")',
+    'jsxForJs = Replace(jsxForJs, "\'", "\\\'")',
+    'result = ai.DoJavaScript("$.evalFile(\'" & jsxForJs & "\')")',
+    '',
+    'If Err.Number <> 0 Then',
+    '    WriteErrorJson Err.Description',
+    '    WScript.Quit 1',
+    'End If',
+    '',
+    'WScript.Quit 0',
+  ];
+
+  // CRLF 固定（cscript は LF のみでも動くが、WSH の慣例に合わせる）
+  await fs.writeFile(vbsPath, lines.join('\r\n'), 'ascii');
 }
 
 export async function readResult(resultPath: string): Promise<unknown> {

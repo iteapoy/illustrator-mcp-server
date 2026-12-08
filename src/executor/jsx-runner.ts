@@ -11,8 +11,12 @@ import {
   writeJsx,
   writeAppleScript,
   writePowerShellScript,
+  writeVbsScript,
   readResult,
   cleanupTempFiles,
+  VBS_JSX_ENV,
+  VBS_RESULT_ENV,
+  VBS_APP_ENV,
 } from './file-transport.js';
 
 // Illustrator はシングルスレッド — JSX 実行を直列化
@@ -24,12 +28,15 @@ let pendingResolvers: Array<() => void> = [];
 
 // ─── トランスポート選択 ───────────────────────────────────────────────────────
 //
-//  ILLUSTRATOR_MCP_TRANSPORT=osascript → macOS AppleScript (macOS 強制)
+//  ILLUSTRATOR_MCP_TRANSPORT:
+//    'osascript'  → macOS AppleScript
+//    'powershell' → Windows PowerShell + COM
+//    'cscript'    → Windows cscript (.vbs / WSH) + COM  ← Photoshop MCP と同じ方式
 //  未設定:
 //    darwin  → osascript
-//    win32   → PowerShell COM
+//    win32   → powershell
 //
-export type Transport = 'osascript' | 'powershell';
+export type Transport = 'osascript' | 'powershell' | 'cscript';
 
 export function resolveTransport(
   platform: string = process.platform,
@@ -37,6 +44,7 @@ export function resolveTransport(
 ): Transport {
   if (envVar === 'osascript') return 'osascript';
   if (envVar === 'powershell') return 'powershell';
+  if (envVar === 'cscript') return 'cscript';
   if (platform === 'darwin') return 'osascript';
   if (platform === 'win32') return 'powershell';
   throw new Error(`Unsupported platform: ${platform}. Only macOS and Windows are supported.`);
@@ -254,7 +262,7 @@ export function getExecFailureMessage(
   if (error.killed) {
     return `Script execution was terminated${error.signal ? ` by signal ${error.signal}` : ''}`;
   }
-  if (transport === 'powershell') return parsePowerShellError(stderr || error.message);
+  if (transport === 'powershell' || transport === 'cscript') return parsePowerShellError(stderr || error.message);
   return parseOsascriptError(stderr || error.message);
 }
 
@@ -326,6 +334,76 @@ async function executeViaPowerShell(
   }
 }
 
+/**
+ * cscript (.vbs / WSH) 経由で JSX を実行する。
+ *
+ * Photoshop MCP の Windows 実装と同じ構成:
+ *   cscript //nologo run.vbs → CreateObject("Illustrator.Application")
+ *   → DoJavaScript("$.evalFile(...)") → 結果は JSX 自身が JSON で書き出す
+ * 失敗時は VBS が `{"error":true,...}` を結果ファイルに書くので、
+ * 汎用のタイムアウト文言ではなく COM の実際のエラーがそのまま返る。
+ */
+async function executeViaCscript(
+  jsxCode: string,
+  params: unknown,
+  timeout: number,
+  _activate: boolean,
+): Promise<JsxResult> {
+  const files = createTempFiles('vbs');
+  try {
+    await writeParams(files.paramsPath, params);
+    const fullJsx = await buildJsx(jsxCode, files.paramsPath, files.resultPath);
+    await writeJsx(files.scriptPath, fullJsx);
+    await writeVbsScript(files.runnerPath, files.scriptPath);
+
+    const startedAt = Date.now();
+    const outcome = await new Promise<{
+      error: ExecFileException | null;
+      stdout: string;
+      stderr: string;
+    }>((resolve) => {
+      execFile(
+        'cscript.exe',
+        ['//nologo', files.runnerPath],
+        {
+          timeout,
+          killSignal: 'SIGKILL',
+          windowsHide: true,
+          env: {
+            ...process.env,
+            [VBS_JSX_ENV]: files.scriptPath,
+            [VBS_RESULT_ENV]: files.resultPath,
+            [VBS_APP_ENV]: getAppPath() ?? process.env['ILLUSTRATOR_MCP_APP_PATH'] ?? '',
+          },
+        },
+        (error, stdout, stderr) => resolve({ error, stdout, stderr }),
+      );
+    });
+
+    if (outcome.error) {
+      // VBS は COM 側の失敗を結果ファイルに JSON で書き戻す — 汎用タイムアウト文言より優先する
+      const fromFile = await readResult(files.resultPath).catch(() => null) as
+        { error?: unknown; message?: unknown } | null;
+      if (fromFile && fromFile.error) {
+        throw new JsxToolError(String(fromFile.message ?? 'Illustrator COM automation failed'), fromFile as JsxResult);
+      }
+      throw new Error(
+        getExecFailureMessage(
+          outcome.error,
+          [outcome.stderr, outcome.stdout].filter((part) => part && part.trim()).join('\n') || outcome.error.message,
+          timeout,
+          'cscript',
+          Date.now() - startedAt,
+        ),
+      );
+    }
+
+    return await readAndValidateResult(files.resultPath);
+  } finally {
+    await cleanupTempFiles(files);
+  }
+}
+
 /** JSX が error: true を返したときの例外。result は追加情報ごと server.ts がツール応答に使う */
 export class JsxToolError extends Error {
   constructor(message: string, readonly result: JsxResult) {
@@ -372,6 +450,8 @@ async function executeJsxRaw(
       return await executeViaOsascript(jsxCode, params, timeout, activate);
     case 'powershell':
       return await executeViaPowerShell(jsxCode, params, timeout, activate);
+    case 'cscript':
+      return await executeViaCscript(jsxCode, params, timeout, activate);
     default: {
       const _: never = transport;
       throw new Error(`Unknown transport: ${_ as string}`);
