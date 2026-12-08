@@ -1,4 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { ToolSink } from './action-groups.js';
 
 // Phase 1: 基本読み取りツール
 import { register as registerGetDocumentInfo } from './read/get-document-info.js';
@@ -78,7 +79,10 @@ import { register as registerCreatePathText } from './modify/create-path-text.js
 import { register as registerSelectObjects } from './modify/select-objects.js';
 import { register as registerConvertCoordinate } from './read/convert-coordinate.js';
 
-export function registerAllTools(server: McpServer): void {
+export function registerAllTools(sink: ToolSink): void {
+  // 各ツールの register() は McpServer を要求するが、実際に触るのは registerTool だけ。
+  // 収集用の受け口をそのまま渡せるよう、ここで一度だけ型を合わせる。
+  const server = sink as unknown as McpServer;
   // Phase 1: 基本読み取りツール
   registerGetDocumentInfo(server);
   registerGetArtboards(server);

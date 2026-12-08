@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { JsxToolError } from './executor/jsx-runner.js';
 import { registerAllTools } from './tools/registry.js';
+import { registerGroupedTools, collectTools } from './tools/action-groups.js';
 import { formatToolResult } from './tools/tool-executor.js';
 import { registerAllPrompts } from './prompts/registry.js';
 import { takeUpdateNotice } from './update-check.js';
@@ -30,7 +31,10 @@ export function createServer(): McpServer {
   });
 
   applyToolErrorBoundary(server);
-  registerAllTools(server);
+
+  // ツール定義をいったん収集し、action グループに畳んでから登録する
+  registerGroupedTools(server, collectTools(registerAllTools));
+
   registerAllPrompts(server);
 
   return server;
