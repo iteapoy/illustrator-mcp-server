@@ -32,14 +32,14 @@ function collectTsFiles(dir: string): string[] {
 const targets: Array<{ file: string; code: string }> = [];
 for (const file of collectTsFiles(TOOLS_DIR)) {
   const src = readFileSync(file, 'utf8');
-  const m = src.match(/const jsx(?:Code)? = `([\s\S]*?)\n`;/);
-  if (!m || m[1].includes('${')) continue;
+  const m = src.match(/const jsx(?:Code)? = (String\.raw)?`([\s\S]*?)\n`;/);
+  if (!m || m[2].includes('${')) continue;
   try {
     // テンプレートリテラルとして評価し、\\. 等のエスケープを実際のJSXコードに展開する。
     // 入力はこのリポジトリ内のソースファイルのみ（外部入力なし）のため eval / new Function は安全。
     // new Function はパースのみで呼び出さない
     // eslint-disable-next-line no-eval
-    const code = eval('`' + m[1].replace(/`/g, '\\`') + '`') as string;
+    const code = m[1] ? m[2] : eval('`' + m[2].replace(/`/g, '\\`') + '`') as string;
     // Windowsのパス区切りを正規化（endsWith / split の比較を \\ でも通すため）
     targets.push({ file: file.replace(/\\/g, '/'), code });
   } catch {
@@ -50,7 +50,7 @@ for (const file of collectTsFiles(TOOLS_DIR)) {
 describe('embedded JSX syntax', () => {
   it('parses every extracted template and includes the critical export and preflight templates', () => {
     const names = targets.map((target) => target.file.split('/src/tools/')[1]);
-    expect(names).toEqual(expect.arrayContaining(['export/export.ts', 'utility/preflight-check.ts']));
+    expect(names).toEqual(expect.arrayContaining(['export/export.ts', 'modify/pattern-swatches.ts', 'utility/preflight-check.ts']));
 
     for (const [index, target] of targets.entries()) {
       expect.soft(() => new Function(target.code), names[index]).not.toThrow();

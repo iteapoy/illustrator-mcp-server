@@ -512,6 +512,16 @@ describe('reassignUUIDDeep', () => {
   });
 });
 
+it('finds live repeats outside pageItems without indexing the same object twice', () => {
+  const h = loadHelpers();
+  const mirror = { typename: 'SymmetryRepeatItem', note: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' };
+  const grid = { typename: 'GridRepeatItem', note: 'bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee' };
+  h.setActiveDocument({ layers: [{ pageItems: [grid] }], gridRepeatItems: [grid], symmetryRepeatItems: [mirror] });
+  expect(h.findItemByUUID(mirror.note)).toBe(mirror);
+  expect(h.findItemByUUID(grid.note)).toBe(grid);
+  expect(h.getUUIDDuplicates()).toEqual([]);
+});
+
 describe('summarizeColors', () => {
   it('同一色をまとめて count を付け、多い順に並べる', () => {
     const h = loadHelpers();

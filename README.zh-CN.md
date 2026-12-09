@@ -235,6 +235,45 @@ Claude:  → get_document_info → resize_for_variation
 
 ## 📖 使用示例
 
+### 图案单元 → 图案色板 → 批量导出
+
+1. 将一个完整的平铺单元放在单独的画板上。调用 `illustrator_pattern`，传 `action: "create"`、`name` 和 `artboard_index`（从 0 开始）。画板边界决定重复单元的宽高，画板外的内容会被裁切。
+2. 在成品画板上建好需要填充的路径（例如覆盖画板的矩形）。调用 `illustrator_pattern`，传 `action: "apply"`、色板 `name` 及目标路径的 `uuids`。可用 `action: "list"` 查看当前文档的图案色板。
+3. 调用 `illustrator_export`，传 `action: "image"`、`target: "artboard:all"` 和 `format: "png"`，一次导出文档的全部画板。使用 `target: "artboard:<index>"` 可单独导出一张画板。
+
+多款图案可用 `illustrator_pattern` 的 `create_apply_batch` 在一次调用里完成前两步。每个 `jobs` 项包含色板名、源画板编号和对应的目标路径 UUID，可以将同一款填到多个对象。
+
+```json
+{
+  "action": "create_apply_batch",
+  "jobs": [
+    { "name": "水玉波点", "artboard_index": 0, "uuids": ["目标路径 UUID 1"] },
+    { "name": "蕾丝扇贝", "artboard_index": 1, "uuids": ["目标路径 UUID 2", "目标路径 UUID 3"] }
+  ]
+}
+```
+
+结果按任务顺序返回。单项失败后其余有效任务继续执行，已建色板和已成功填充的对象会保留。若一项已建色板但填充失败，可修正对象后用 `apply` 补填。大型批次可按耗时调高客户端的工具调用超时。
+
+图案色板通过 SVG 转换生成。色板中的文字会转轮廓，某些 Illustrator 专有外观或印刷色可能发生变化。
+
+### 贴纸与异形亚克力切割线
+
+在 Illustrator 选中闭合轮廓或复合路径，调用 `illustrator_shape`，传 `action: "cut_line"` 和 `offset_mm: 2` 生成向外偏移 2 mm 的独立切割线。也可传 `uuids` 指定轮廓。结果默认放在 `CutContour` 图层，采用圆角、0.25 pt 洋红描边和无填色。可用 `corner_join` 选择斜角或斜接，或用 `spot_swatch` 指定文档里已有的切割专色色板。
+
+多个轮廓会分别偏移。需要一条合并外轮廓时，先用路径查找器联集。复合路径中的孔洞按 Illustrator 的偏移规则处理。
+
+### Illustrator 原生编辑动作
+
+| MCP 工具 | 动作 | 参数与结果 |
+|---|---|---|
+| `illustrator_color` | `swatch_spot_create` | 用 `name` 和与当前文档色彩模式一致的 `color` 创建专色色板。 |
+| `illustrator_shape` | `expand_appearance`、`join` | 传 `uuids`。展开外观将支持的实时效果转成可编辑对象；连接可闭合一条开放路径或将多条开放路径接起来。 |
+| `illustrator_shape` | `simplify` | 传路径的 `uuids`，可选 `curve_precision`（0–100）和 `angle_threshold`（0–180°）。返回简化前后的锚点数。 |
+| `illustrator_shape` | `repeat` | 传 `uuids` 和 `repeat_type`（`grid`、`radial`、`mirror`）。使用 Illustrator 当前的原生重复设置，镜像可能进入原生编辑模式。 |
+| `illustrator_shape` | `update` | 在 `properties.blending_mode` 中指定 `multiply`、`screen`、`overlay` 等透明度混合模式。 |
+| `illustrator_asset` | `trace`、`expand_trace`、`rasterize` | 每次传一个 `uuid`。描摹可指定已安装的 `trace_preset`；扩展返回可编辑路径组；栅格化可指定 `resolution` 和 `transparent`。 |
+
 <details>
 <summary><b>提取颜色和字体用于 CSS</b></summary>
 

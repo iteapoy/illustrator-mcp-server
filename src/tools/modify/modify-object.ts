@@ -192,6 +192,17 @@ if (preflight) {
         catch(e) { failed.push({ property: "opacity", message: e.message }); }
       }
 
+      var verifiedBlendMode;
+      if (props.blending_mode) {
+        try {
+          var nativeMode = BlendModes[props.blending_mode.toUpperCase()];
+          if (typeof nativeMode === "undefined") throw new Error("This version does not support the requested blending mode");
+          item.blendingMode = nativeMode;
+          if (item.blendingMode !== nativeMode) throw new Error("Illustrator did not retain the requested blending mode");
+          verifiedBlendMode = props.blending_mode;
+        } catch(e) { failed.push({ property: "blending_mode", message: e.message }); }
+      }
+
       if (typeof props.rotation === "number") {
         try {
           var rotMode = props.rotation_mode || "delta";
@@ -270,6 +281,7 @@ if (preflight) {
       }
 
       var verifiedState = verifyItem(item, coordSystem, abRect);
+      if (verifiedBlendMode) verifiedState.blendingMode = verifiedBlendMode;
       if (isContainer) verifyPaintContainer(verifiedState, item);
       // 文字属性を変えたのに読み返せなければ、反映を確かめられないので失敗にする（値を省いて成功で返さない）
       var textPropsRequested = item.typename === "TextFrame" && (resolvedFont || typeof props.font_size === "number" ||
@@ -340,6 +352,10 @@ export function register(server: McpServer): void {
             fill: colorSchema.describe('Fill color. For text frames this is the character color; for groups/compound paths it is applied to all paths and text inside'),
             stroke: strokeSchema.describe('Stroke settings. For groups/compound paths it is applied to all paths and text inside'),
             opacity: z.number().optional().describe('Opacity (0-100)'),
+            blending_mode: z.enum([
+              'normal', 'multiply', 'screen', 'overlay', 'softLight', 'hardLight', 'colorDodge', 'colorBurn',
+              'darken', 'lighten', 'difference', 'exclusion', 'hue', 'saturationBlend', 'colorBlend', 'luminosity',
+            ]).optional().describe('Illustrator Transparency panel blending mode'),
             rotation: z.number().optional().describe('Rotation in degrees. Default mode is "delta" (additive). Use rotation_mode: "absolute" for target angle.'),
             rotation_mode: z.enum(['delta', 'absolute']).optional().default('delta').describe('delta = add to current rotation, absolute = set to exact angle'),
             name: z.string().optional().describe('Object name'),

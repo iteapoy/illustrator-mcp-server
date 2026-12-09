@@ -1,5 +1,7 @@
 import { register as registerPathAndLayout } from './modify/path-and-layout.js';
 import { register as registerPathCommands } from './modify/path-commands.js';
+import { register as registerRasterArtwork } from './modify/raster-artwork.js';
+import { register as registerCreateCutLine } from './modify/create-cut-line.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolSink } from './action-groups.js';
 
@@ -71,6 +73,7 @@ import { register as registerMoveToLayer } from './modify/move-to-layer.js';
 import { register as registerDeleteObjects } from './modify/delete-objects.js';
 import { register as registerApplyGraphicStyle } from './modify/apply-graphic-style.js';
 import { register as registerManageSwatches } from './modify/manage-swatches.js';
+import { register as registerPatternSwatches } from './modify/pattern-swatches.js';
 import { register as registerApplyTextStyle } from './modify/apply-text-style.js';
 import { register as registerCreateGradient } from './modify/create-gradient.js';
 import { register as registerManageLinkedImages } from './modify/manage-linked-images.js';
@@ -88,6 +91,8 @@ export function registerAllTools(sink: ToolSink): void {
   // Phase 1: 基本読み取りツール
   registerPathAndLayout(server);
   registerPathCommands(server);
+  registerRasterArtwork(server);
+  registerCreateCutLine(server);
   registerGetDocumentInfo(server);
   registerGetArtboards(server);
   registerGetLayers(server);
@@ -155,6 +160,7 @@ export function registerAllTools(sink: ToolSink): void {
   registerDeleteObjects(server);
   registerApplyGraphicStyle(server);
   registerManageSwatches(server);
+  registerPatternSwatches(server);
   registerApplyTextStyle(server);
   registerCreateGradient(server);
   registerManageLinkedImages(server);

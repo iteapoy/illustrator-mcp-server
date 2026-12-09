@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { executeJsx } from '../../executor/jsx-runner.js';
 import { formatToolResult } from '../tool-executor.js';
-import { DESTRUCTIVE_ANNOTATIONS, COLOR_HELPERS_JSX, colorSchema } from './shared.js';
+import { DESTRUCTIVE_ANNOTATIONS, WRITE_ANNOTATIONS, COLOR_HELPERS_JSX, colorSchema, rgbColorSchema, cmykColorSchema } from './shared.js';
 
 /**
  * manage_swatches — スウォッチの追加・更新・削除
@@ -37,6 +37,27 @@ if (preflight) {
         swatch.color = createColor(params.color);
         writeResultFile(RESULT_PATH, appendColorSpaceWarnings({ success: true, action: "add", name: params.name, verified: { swatchCount: doc.swatches.length, name: swatch.name } }));
       }
+    } else if (action === "add_spot") {
+      var name = params.name;
+      for (var s = 0; s < doc.swatches.length; s++) {
+        if (doc.swatches[s].name === name) throw new Error("A swatch named '" + name + "' already exists");
+      }
+      var docColor = doc.documentColorSpace === DocumentColorSpace.CMYK ? "cmyk" : "rgb";
+      if (params.color.type !== docColor) throw new Error("The spot's alternate color must use the document color model (" + docColor + ")");
+      var spot = doc.spots.add();
+      try {
+        spot.name = name;
+        spot.colorType = ColorModel.SPOT;
+        spot.color = createColor(params.color);
+        var spotSwatch = doc.swatches.getByName(name);
+        if (spotSwatch.color.typename !== "SpotColor" || spotSwatch.color.spot.colorType !== ColorModel.SPOT) {
+          throw new Error("Illustrator did not retain the new swatch as a spot color");
+        }
+        writeResultFile(RESULT_PATH, { success: true, name: spotSwatch.name, type: "SpotColor", color: colorToObject(spot.color) });
+      } catch (eSpot) {
+        try { spot.remove(); } catch (cleanup) { throw new Error(eSpot.message + "; Illustrator could not remove the incomplete spot swatch"); }
+        throw eSpot;
+      }
     } else if (action === "update") {
       try {
         var existing = doc.swatches.getByName(params.name);
@@ -65,6 +86,20 @@ if (preflight) {
 `;
 
 export function register(server: McpServer): void {
+  const spotColor = z.discriminatedUnion('type', [rgbColorSchema, cmykColorSchema]);
+  const spotName = z.string().trim().min(1).describe('Spot swatch name');
+  server.registerTool('create_spot_swatch', {
+    description: 'Create a named native spot-color swatch. Supply an alternate RGB or CMYK color matching the active document. Existing swatches are preserved.',
+    inputSchema: {
+      name: spotName,
+      color: spotColor.describe('Alternate color in the document color model'),
+    },
+    annotations: WRITE_ANNOTATIONS,
+  }, async (params) => {
+    const result = await executeJsx(jsxCode, { name: spotName.parse(params.name), color: spotColor.parse(params.color), action: 'add_spot' });
+    return formatToolResult(result);
+  });
+
   server.registerTool(
     'manage_swatches',
     {

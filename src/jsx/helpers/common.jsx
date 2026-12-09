@@ -593,6 +593,19 @@ function _buildUUIDIndex() {
   for (var li = 0; li < doc.layers.length; li++) {
     _indexContainer(doc.layers[li]);
   }
+  // Mirror Repeat can hide the repeat object from pageItems while its source is being edited.
+  var repeatCollections = ["gridRepeatItems", "radialRepeatItems", "symmetryRepeatItems"];
+  for (var ri = 0; ri < repeatCollections.length; ri++) {
+    try {
+      var repeats = doc[repeatCollections[ri]];
+      if (!repeats) continue;
+      for (var j = 0; j < repeats.length; j++) {
+        var repeat = repeats[j];
+        var id = extractUUIDFromNote(repeat.note);
+        if (id && _uuidIndex[id] != repeat) _indexItem(repeat);
+      }
+    } catch (ignored) {}
+  }
 }
 
 function _indexItem(item) {

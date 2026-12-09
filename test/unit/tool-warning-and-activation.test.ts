@@ -297,6 +297,7 @@ describe('activation is confined to menu-command tools', () => {
       'export/export-pdf.ts',
       'modify/close-document.ts',
       'modify/create-crop-marks.ts',
+      'modify/create-cut-line.ts',
       'modify/create-path-text.ts',
       'modify/create-text-frame.ts',
       'modify/manage-datasets.ts',

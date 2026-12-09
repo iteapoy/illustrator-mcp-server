@@ -4,7 +4,7 @@ import { z } from 'zod';
 /**
  * ツールの統合（action 化）。
  *
- * 68 個のフラットなツールを 14 個の「グループツール + action」に畳む。
+ * フラットなツールを「グループツール + action」に畳む。
  * 各 action は元ツール 1 本（または action 引数付きの元ツール 1 本）に対応する。
  * 元ツールの登録コードは一切変更しない — 起動時に一度だけ収集し、
  * ここで action スキーマを組み直して登録し直す。
@@ -72,7 +72,7 @@ const GROUPS: Record<string, Group> = {
   illustrator_shape: {
     description:
       'Draw primitives and update existing objects. ' +
-      'rectangle/ellipse/line/path create geometry; update changes fill, stroke, geometry, opacity or stacking position of an object by UUID. ' +
+      'rectangle/ellipse/line/path create geometry; update changes fill, stroke, geometry, transparency or stacking position of an object by UUID. ' +
       'Coordinates follow the session coordinate system (artboard-web by default: origin top-left, y down).',
     actions: {
       rectangle: { tool: 'create_rectangle' },
@@ -80,11 +80,16 @@ const GROUPS: Record<string, Group> = {
       line: { tool: 'create_line' },
       path: { tool: 'create_path' },
       edit_path: { tool: 'edit_path' },
+      join: { tool: 'join_paths' },
+      simplify: { tool: 'simplify_paths' },
+      expand_appearance: { tool: 'expand_appearance' },
       outline_stroke: { tool: 'outline_stroke' },
+      cut_line: { tool: 'create_cut_line' },
       pathfinder: { tool: 'pathfinder' },
       make_compound_path: { tool: 'make_compound_path' },
       release_compound_path: { tool: 'release_compound_path' },
       blend: { tool: 'make_blend' },
+      repeat: { tool: 'make_live_repeat' },
       envelope: { tool: 'make_envelope' },
       update: { tool: 'modify_object' },
     },
@@ -184,11 +189,24 @@ const GROUPS: Record<string, Group> = {
       list: { tool: 'get_colors' },
       replace: { tool: 'replace_color' },
       swatch_add: { tool: 'manage_swatches', args: { action: 'add' }, hint: 'Add a swatch (name + color).' },
+      swatch_spot_create: { tool: 'create_spot_swatch' },
       swatch_update: { tool: 'manage_swatches', args: { action: 'update' }, hint: 'Update a swatch color (name + color).' },
       swatch_delete: { tool: 'manage_swatches', args: { action: 'delete' }, hint: 'Delete a swatch (name).' },
       gradient: { tool: 'create_gradient' },
       chips: { tool: 'place_color_chips' },
       contrast: { tool: 'check_contrast' },
+    },
+  },
+
+  illustrator_pattern: {
+    description:
+      'Create and apply native pattern swatches from tile artboards, individually or in a batch, or list available patterns. ' +
+      'To batch-export the finished artboards, use illustrator_export action image with target artboard:all.',
+    actions: {
+      create: { tool: 'create_pattern_swatch' },
+      list: { tool: 'list_pattern_swatches' },
+      apply: { tool: 'apply_pattern_swatch' },
+      create_apply_batch: { tool: 'batch_create_apply_pattern_swatches' },
     },
   },
 
@@ -209,6 +227,9 @@ const GROUPS: Record<string, Group> = {
     actions: {
       place: { tool: 'place_image' },
       import_svg: { tool: 'import_svg_as_editable' },
+      trace: { tool: 'trace_image' },
+      expand_trace: { tool: 'expand_image_trace' },
+      rasterize: { tool: 'rasterize_artwork' },
       relink: { tool: 'manage_linked_images', args: { action: 'relink' }, hint: 'Point a linked image at a new file (uuid + new_path).' },
       embed: { tool: 'manage_linked_images', args: { action: 'embed' }, hint: 'Embed a linked image into the document (uuid). The UUID changes.' },
       symbol_place: { tool: 'place_symbol', args: { action: 'place' }, hint: 'Place a new symbol instance (symbol_name, x, y).' },
